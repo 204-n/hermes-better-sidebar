@@ -145,6 +145,9 @@ function FilesTab({ open }) {
   }
 
   const openFile = async (p) => {
+    if (editing && sel && sel !== p && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (!window.confirm('放弃对 ' + baseName(sel) + ' 的未保存改动？')) return
+    }
     setSel(p)
     setEditing(false)
     setDraft('')

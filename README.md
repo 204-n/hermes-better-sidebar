@@ -62,6 +62,7 @@ bash scripts/install.sh          # 或 PowerShell: powershell -File scripts\inst
 - 每个页签外面包了一层**错误边界**（`TabBoundary`）：某个页签抛错只会坏那一格，不连累整块工作台，还能点「重试」。
 - 终端输出按 **60ms 合批**重渲染（一次 burst 只 setState 一次）；终端页签**中键关闭**。
 - 快捷键：文件编辑器 `Ctrl+S` 保存 / `Esc` 取消；Git 提交框 `Ctrl+Enter` 提交；侧聊 `Enter` 发送、`Shift+Enter` 换行。
+- 文件编辑器有未保存改动时，点别的文件会先 `confirm` 一次，不会悄悄丢草稿。
 - 读 `ctx.storage` 统一走 `sGet(key, fallback)`：没就绪、抛错、值是 null 都回默认，不让偏好把界面带崩。
 
 ## 依赖的能力与边界

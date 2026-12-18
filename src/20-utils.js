@@ -98,12 +98,6 @@ function baseName(p) {
   return i >= 0 ? s.slice(i + 1) || s : s
 }
 
-function dirName(p) {
-  const s = normPath(p)
-  const i = s.lastIndexOf('/')
-  return i > 0 ? s.slice(0, i) : s
-}
-
 function isImagePath(p) {
   return /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i.test(String(p || ''))
 }

@@ -285,12 +285,6 @@ function baseName(p) {
   return i >= 0 ? s.slice(i + 1) || s : s
 }
 
-function dirName(p) {
-  const s = normPath(p)
-  const i = s.lastIndexOf('/')
-  return i > 0 ? s.slice(0, i) : s
-}
-
 function isImagePath(p) {
   return /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i.test(String(p || ''))
 }
@@ -838,6 +832,9 @@ function FilesTab({ open }) {
   }
 
   const openFile = async (p) => {
+    if (editing && sel && sel !== p && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (!window.confirm('放弃对 ' + baseName(sel) + ' 的未保存改动？')) return
+    }
     setSel(p)
     setEditing(false)
     setDraft('')
