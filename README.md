@@ -26,13 +26,20 @@ Hermes Desktop 的「Better Sidebar」工作台：把 DSH `dsh-better-sidebar` �
 
 ## 安装
 
+**桌面端 UI（推荐）**：**能力 → 插件 → 从 Git 安装**，填 `204-n/hermes-better-sidebar`，装好后把
+**Better Sidebar（工作台）** 的开关打开；桌面端热加载，不用重启。
+
+也可以直接用安装链接：`hermes://plugin/install?repo=204-n/hermes-better-sidebar&enable=1`。
+
+**手动（最省事）**：
+
 ```bash
-hermes plugins install 204-n/hermes-better-sidebar
+bash scripts/install.sh          # 或 PowerShell: powershell -File scripts\install.ps1
+# 等价于把 desktop/plugin.js 复制到 <HERMES_HOME>/desktop-plugins/hermes-better-sidebar/plugin.js
 ```
 
-装完在 **能力 → 插件** 里确认 **Better Sidebar（工作台）** 是启用状态；桌面端热加载，不用重启。
-
-手动装：把 `desktop/plugin.js` 复制到 `<HERMES_HOME>/desktop-plugins/hermes-better-sidebar/plugin.js`。
+`hermes plugins install 204-n/hermes-better-sidebar` 也能装（整包进 `plugins/`），只是这是纯桌面包：
+装完还要在桌面端 **能力 → 插件 → 重新扫描** 把 `desktop/plugin.js` 同步到 `desktop-plugins/` 并打开开关。
 
 ### 入口
 
