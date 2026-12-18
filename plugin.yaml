@@ -1,0 +1,10 @@
+name: hermes-better-sidebar
+version: 1.0.0
+manifest_version: 2
+description: "Better Sidebar — a DSH better-sidebar style workbench for Hermes Desktop: a cards Start page plus tabs for Files, Side chat, Git, Clues, Tasks, Terminal, Timeline, Session diagnostics and Pet, in a right-zone pane and a /better-sidebar page. Desktop-only: no Python half, no tools, no hooks."
+author: 204-n
+license: MIT
+homepage: https://github.com/204-n/hermes-better-sidebar
+repository: https://github.com/204-n/hermes-better-sidebar
+tags: [desktop, sidebar, workbench, start-page, files, git, terminal, tabs]
+requires_hermes: ">=0.22.5"

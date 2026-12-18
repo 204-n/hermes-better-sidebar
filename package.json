@@ -1,0 +1,21 @@
+{
+  "name": "hermes-better-sidebar",
+  "version": "1.0.0",
+  "description": "Better Sidebar — a DSH better-sidebar style workbench (cards Start page + tabbed pane) for Hermes Desktop.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/204-n/hermes-better-sidebar.git"
+  },
+  "homepage": "https://github.com/204-n/hermes-better-sidebar",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/plugin.test.mjs",
+    "check": "node scripts/build.mjs && node --test tests/plugin.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
