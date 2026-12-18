@@ -2,13 +2,25 @@
  * Hermes Better Sidebar — 工作台（Hermes Desktop 桌面插件）
  *
  * 把 DSH 的 dsh-better-sidebar（卡片开始页 + 右侧页签工作台）搬到 Hermes Desktop，
- * 按 Hermes 自己的表面重做：一个右侧「工作台」pane，内含页签
- * 开始 / 文件 / 侧边对话 / Git / 线索收集 / 任务管理 / 终端 / 时间线 / 会话数据诊断 / 桌宠对话。
- * 另加两个跳转卡（浏览器、额度、技能）与一个设置页。
+ * 按 Hermes 自己的表面重做：一个右侧「工作台」pane，内含页签 开始 / 文件 / 侧边对话 /
+ * Git / 线索收集 / 任务管理 / 终端 / 时间线 / 会话数据诊断 / 桌宠对话，
+ * 外加几张跳转卡（浏览器、额度、技能）与一个设置页。
  *
  * 磁盘插件，单文件 ESM：只 import @hermes/plugin-sdk / react / react/jsx-runtime。
  * 本地能力（目录、文件、Git、终端）走 window.hermesDesktop（Electron 主进程桥）；
  * 会话与网关数据走 host.request(JSON-RPC)。远程后端或旧壳上各页签走降级提示。
+ *
+ * 源码按域切在 src/（编号前缀 = 拼接顺序），scripts/build.mjs 拼成 desktop/plugin.js：
+ *   00-core      开头的 import / 常量
+ *   10-theme     CSS（只用 var(--ui-*)）
+ *   20-utils     纯函数（可单测；不碰 SDK/DOM）
+ *   30-tabs      页签/卡片目录 + prefs 规范化
+ *   40-bridge    DOM / Electron 桥 + 存储小工具 + jsx 小包装
+ *   50-prefs     prefs atom + 左栏导航整理
+ *   55-settings  设置页
+ *   60-start .. 69-pet   十个页签组件（各自一段）
+ *   70-workbench 页签壳（页签栏 + 保活 + 错误边界 + 状态栏 chip）
+ *   80-register  注册（pane / route / palette / 设置页 / 状态栏）+ 导出 + __test
  *
  * 仓库：https://github.com/204-n/hermes-better-sidebar
  */
@@ -27,17 +39,16 @@ import {
   Streamdown,
   useValue
 } from '@hermes/plugin-sdk'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'hermes-better-sidebar'
-const VERSION = '1.0.0'
+const VERSION = '1.1.0'
 const ROUTE = '/better-sidebar'
 
 // 模块级句柄（register 时赋值）。组件里用；磁盘插件每次热更会重新求值模块。
 let CTX = null
 let navDisposer = null
-
 // ---------------------------------------------------------------------------
 // 主题样式（注入一次 <style>，ctx.onDispose 清理）。只用 var(--ui-*) 变量。
 // ---------------------------------------------------------------------------
@@ -174,7 +185,6 @@ const CSS = `
 .hbs-sb{display:inline-flex;align-items:center;gap:4px;padding:0 6px;font-size:11px;color:var(--ui-text-tertiary);background:transparent;border:0;cursor:pointer}
 .hbs-sb:hover{color:var(--ui-text-primary)}
 `
-
 // ---------------------------------------------------------------------------
 // 纯函数（可单测；不碰 SDK/DOM）
 // ---------------------------------------------------------------------------
@@ -414,7 +424,6 @@ function messageSnippet(m, max) {
   const lim = Number.isFinite(max) ? max : 160
   return t.length > lim ? t.slice(0, lim) + '…' : t
 }
-
 // ---- 设置（页签/卡片顺序与显示） ----
 
 const TABS = [
@@ -474,7 +483,6 @@ function toggleHidden(hidden, id) {
   else arr.push(id)
   return arr
 }
-
 // ---- DOM / Electron 桥 ----
 
 function bridge() {
@@ -497,6 +505,26 @@ function errText(e) {
   return String(e.message || e.error || e)
 }
 
+/** ctx.storage 读（带缺省；没就绪/抛错时回 fallback）。 */
+function sGet(key, fallback) {
+  try {
+    const st = CTX && CTX.storage
+    if (st && typeof st.get === 'function') {
+      const v = st.get(key, fallback)
+      if (v !== undefined && v !== null) return v
+    }
+  } catch {}
+  return fallback
+}
+
+/** ctx.storage 写（写失败吞掉：偏好写不进去不该影响界面）。 */
+function sSet(key, value) {
+  try {
+    const st = CTX && CTX.storage
+    if (st && typeof st.set === 'function') st.set(key, value)
+  } catch {}
+}
+
 /** 小工具：jsx 包装，省略 children 数组样板。 */
 function E(tag, props, ...kids) {
   const p = props || {}
@@ -512,9 +540,6 @@ function EK(tag, key, props, ...kids) {
   // react/jsx-runtime 的 key 是第三个参数：用 jsx 重包一次。
   return jsx(tag, node.props, key)
 }
-
-const EMPTY = null
-
 // ---------------------------------------------------------------------------
 // prefs 存储与左栏导航整理
 // ---------------------------------------------------------------------------
@@ -525,20 +550,23 @@ function usePrefs() {
   return useValue(prefsAtom)
 }
 
-function loadPrefs(ctx) {
-  let raw = null
-  try {
-    raw = ctx.storage && typeof ctx.storage.get === 'function' ? ctx.storage.get('prefs', null) : null
-  } catch {}
-  prefsAtom.set(normalizePrefs(raw))
+function loadPrefs() {
+  prefsAtom.set(normalizePrefs(sGet('prefs', null)))
 }
 
 function savePrefs(patch) {
   const next = normalizePrefs({ ...prefsAtom.get(), ...patch })
   prefsAtom.set(next)
-  try {
-    CTX && CTX.storage && CTX.storage.set && CTX.storage.set('prefs', next)
-  } catch {}
+  sSet('prefs', next)
+  applyNavPrefs(next)
+  return next
+}
+
+/** 一键回官方默认（清空 prefs）。 */
+function resetPrefs() {
+  const next = normalizePrefs(null)
+  prefsAtom.set(next)
+  sSet('prefs', next)
   applyNavPrefs(next)
   return next
 }
@@ -567,7 +595,6 @@ function applyNavPrefs(prefs) {
     navDisposer = null
   }
 }
-
 // ---------------------------------------------------------------------------
 // 设置页（Settings → Plugins → Better Sidebar）
 // ---------------------------------------------------------------------------
@@ -592,7 +619,7 @@ function SettingsPage() {
     E('p', null, '把 DSH better-sidebar 那套「卡片开始页 + 页签工作台」搬到 Hermes Desktop 的右侧栏。工作台是一个右侧 pane（页签「工作台」），整页版本在 ' + ROUTE + '；命令面板里搜「工作台」也能打开。'),
     E('div', { className: 'hbs-rowbar' },
       EK('button', 'open', { type: 'button', className: 'hbs-btn hbs-btn-accent', onClick: () => host.navigate(ROUTE) }, '打开整页工作台'),
-      EK('button', 'reset', { type: 'button', className: 'hbs-btn', onClick: () => { savePrefs(normalizePrefs(null)); toast('info', '已恢复默认顺序') } }, '恢复默认'),
+      EK('button', 'reset', { type: 'button', className: 'hbs-btn', onClick: () => { resetPrefs(); toast('info', '已恢复默认顺序') } }, '恢复默认'),
       EK('button', 'settings', { type: 'button', className: 'hbs-btn', onClick: () => host.navigate(pluginSettingsHref(ID)) }, '插件设置页')
     ),
 
@@ -633,7 +660,6 @@ function SettingsPage() {
     E('p', { className: 'hbs-note' }, '版本 ' + VERSION + ' · 数据只存本机：设置走 ctx.storage，文件 / Git / 终端走本机 Electron 桥，会话数据走网关 RPC。')
   )
 }
-
 // ---------------------------------------------------------------------------
 // 开始页（卡片网格）
 // ---------------------------------------------------------------------------
@@ -665,7 +691,6 @@ function StartTab({ open }) {
     )
   )
 }
-
 // ---------------------------------------------------------------------------
 // 文件：目录树 + Git 着色 + 搜索 + 预览 / 编辑
 // ---------------------------------------------------------------------------
@@ -947,7 +972,21 @@ function FilesTab({ open }) {
     else if (pv.error) body = E('div', { className: 'hbs-err' }, String(pv.error))
     else if (pv.image) body = E('img', { className: 'hbs-img', src: pv.image, alt: baseName(sel) })
     else if (pv.binary) body = E('div', { className: 'hbs-note' }, '二进制文件，无法预览' + (pv.size ? '（' + fmtBytes(pv.size) + '）' : ''))
-    else if (editing) body = E('textarea', { className: 'hbs-editarea', value: draft, spellCheck: false, onChange: (e) => setDraft(e.target.value) })
+    else if (editing) body = E('textarea', {
+      className: 'hbs-editarea',
+      value: draft,
+      spellCheck: false,
+      onChange: (e) => setDraft(e.target.value),
+      onKeyDown: (e) => {
+        if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+          e.preventDefault()
+          save()
+        } else if (e.key === 'Escape') {
+          setEditing(false)
+          setDraft('')
+        }
+      }
+    })
     else if (isMarkdownPath(sel)) body = E('div', { className: 'hbs-md' }, E(Streamdown, { controls: false, mode: 'static', parseIncompleteMarkdown: false }, pv.text || ''))
     else body = E('div', null, E('pre', { className: 'hbs-pre' }, pv.text || ''), pv.truncated ? E('div', { className: 'hbs-note' }, '（文件较大，预览已截断）') : null)
 
@@ -978,7 +1017,7 @@ function FilesTab({ open }) {
         onClick: () => { if (cwd) loadDir(cwd); refreshGit() }
       }, E(Codicon, { name: 'refresh' }))
     ),
-    E('div', { className: 'hbs-note', style: { padding: '4px 8px 0', wordBreak: 'break-all' } }, (cwd || '（未连接）') + (statusMap ? '' : '')),
+    E('div', { className: 'hbs-note', style: { padding: '4px 8px 0', wordBreak: 'break-all' } }, cwd || '（未连接）'),
     err ? E('div', { className: 'hbs-err', style: { padding: '2px 8px' } }, err) : null,
     hits !== null
       ? E('div', { className: 'hbs-tree' },
@@ -999,7 +1038,6 @@ function FilesTab({ open }) {
     previewNode
   )
 }
-
 // ---------------------------------------------------------------------------
 // Git：工作区改动 / 暂存 / 提交 / AI 提交信息 / 提交图
 // ---------------------------------------------------------------------------
@@ -1209,7 +1247,13 @@ function GitTab({ open }) {
         placeholder: '提交信息（可让 AI 写一条）',
         value: message,
         spellCheck: false,
-        onChange: (e) => setMessage(e.target.value)
+        onChange: (e) => setMessage(e.target.value),
+        onKeyDown: (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault()
+            commit()
+          }
+        }
       }),
       E('div', { className: 'hbs-rowbar' },
         EK('button', 'ai', { type: 'button', className: 'hbs-btn', disabled: !!busy, onClick: aiMessage }, busy === 'AI' ? '生成中…' : 'AI 写提交信息'),
@@ -1240,7 +1284,6 @@ function GitTab({ open }) {
     )
   )
 }
-
 // ---------------------------------------------------------------------------
 // 终端：多标签 line-mode 控制台（window.hermesDesktop.terminal）
 // ---------------------------------------------------------------------------
@@ -1259,12 +1302,26 @@ function TerminalTab() {
   const aliveRef = useRef(true)
   const outRef = useRef(null)
   const cwdRef = useRef(cwd)
+  const flushRef = useRef(null)
   cwdRef.current = cwd
+
+  // 输出可能一瞬来很多块：攒 60ms 再重渲染一次，别每块都 setState。
+  const scheduleFlush = () => {
+    if (!aliveRef.current || flushRef.current) return
+    flushRef.current = setTimeout(() => {
+      flushRef.current = null
+      if (aliveRef.current) setTick((x) => x + 1)
+    }, 60)
+  }
 
   useEffect(() => {
     aliveRef.current = true
     return () => {
       aliveRef.current = false
+      if (flushRef.current) {
+        clearTimeout(flushRef.current)
+        flushRef.current = null
+      }
       for (const id of Object.keys(unsubs.current)) {
         try {
           unsubs.current[id]()
@@ -1336,13 +1393,13 @@ function TerminalTab() {
         let next = (bufs.current[s.id] || '') + String(data == null ? '' : data)
         if (next.length > 300000) next = next.slice(next.length - 200000)
         bufs.current[s.id] = next
-        if (aliveRef.current) setTick((x) => x + 1)
+        scheduleFlush()
       })
       const offExit = typeof t.onExit === 'function'
         ? t.onExit(s.id, (e) => {
             bufs.current[s.id] =
               (bufs.current[s.id] || '') + '\n[进程已退出 code ' + (e && e.code != null ? e.code : '?') + ']'
-            if (aliveRef.current) setTick((x) => x + 1)
+            scheduleFlush()
           })
         : null
       unsubs.current[s.id] = () => {
@@ -1402,8 +1459,14 @@ function TerminalTab() {
               type: 'button',
               className: 'hbs-tab',
               'aria-selected': t.id === active ? 'true' : 'false',
-              title: t.shell || 'terminal',
-              onClick: () => setActive(t.id)
+              title: (t.shell || 'terminal') + ' · 中键关闭',
+              onClick: () => setActive(t.id),
+              onMouseDown: (e) => {
+                if (e.button === 1) {
+                  e.preventDefault()
+                  closeOne(t.id)
+                }
+              }
             },
               E(Codicon, { name: 'terminal' }),
               String(t.shell || 'shell').slice(0, 14)
@@ -1436,7 +1499,6 @@ function TerminalTab() {
     )
   )
 }
-
 // ---------------------------------------------------------------------------
 // 侧边对话：继承主会话上下文的独立追问（llm.oneshot，不写主会话）+ 一键分叉
 // ---------------------------------------------------------------------------
@@ -1454,28 +1516,21 @@ function SideChatTab({ open }) {
   const [err, setErr] = useState('')
 
   useEffect(() => {
-    let v = []
-    try {
-      v = CTX && CTX.storage && CTX.storage.get ? CTX.storage.get(key, []) : []
-    } catch {}
+    const v = sGet(key, [])
     setMsgs(Array.isArray(v) ? v : [])
   }, [key])
 
   const append = (items) => {
     setMsgs((prev) => {
       const next = [...prev, ...items].slice(-80)
-      try {
-        if (CTX && CTX.storage && CTX.storage.set) CTX.storage.set(keyRef.current, next)
-      } catch {}
+      sSet(keyRef.current, next)
       return next
     })
   }
 
   const clear = () => {
     setMsgs([])
-    try {
-      if (CTX && CTX.storage && CTX.storage.set) CTX.storage.set(keyRef.current, [])
-    } catch {}
+    sSet(keyRef.current, [])
   }
 
   const send = async () => {
@@ -1569,7 +1624,6 @@ function SideChatTab({ open }) {
     )
   )
 }
-
 // ---------------------------------------------------------------------------
 // 线索收集：链接 / 笔记 / 路径的上下文收集箱，导出导入 .cluepack
 // ---------------------------------------------------------------------------
@@ -1587,18 +1641,13 @@ function CluesTab({ open }) {
   const [err, setErr] = useState('')
 
   useEffect(() => {
-    let v = []
-    try {
-      v = CTX && CTX.storage && CTX.storage.get ? CTX.storage.get('clues', []) : []
-    } catch {}
+    const v = sGet('clues', [])
     setClues(Array.isArray(v) ? v : [])
   }, [])
 
   const save = (next) => {
     setClues(next)
-    try {
-      if (CTX && CTX.storage && CTX.storage.set) CTX.storage.set('clues', next)
-    } catch {}
+    sSet('clues', next)
   }
 
   const add = (raw) => {
@@ -1748,7 +1797,6 @@ function CluesTab({ open }) {
     )
   )
 }
-
 // ---------------------------------------------------------------------------
 // 任务管理：定时任务 / 子代理 / 后台进程
 // ---------------------------------------------------------------------------
@@ -1872,7 +1920,6 @@ function TasksTab({ open }) {
     )
   )
 }
-
 // ---------------------------------------------------------------------------
 // 时间线：当前会话的对话时间线（session.history）
 // ---------------------------------------------------------------------------
@@ -1943,7 +1990,6 @@ function TimelineTab() {
       : E('div', { className: 'hbs-note' }, '打开一个会话，这里按时间列出它的每一轮。')
   )
 }
-
 // ---------------------------------------------------------------------------
 // 会话数据诊断：session.usage / session.context_breakdown
 // ---------------------------------------------------------------------------
@@ -2074,7 +2120,6 @@ function DiagTab() {
       : null
   )
 }
-
 // ---------------------------------------------------------------------------
 // 桌宠对话：ctx.pet.say
 // ---------------------------------------------------------------------------
@@ -2092,10 +2137,7 @@ function PetTab() {
   const hasPet = !!(CTX && CTX.pet && typeof CTX.pet.say === 'function')
 
   useEffect(() => {
-    let v = []
-    try {
-      v = CTX && CTX.storage && CTX.storage.get ? CTX.storage.get('petlog', []) : []
-    } catch {}
+    const v = sGet('petlog', [])
     setLog(Array.isArray(v) ? v : [])
   }, [])
 
@@ -2106,9 +2148,7 @@ function PetTab() {
       CTX.pet.say(t, { id: 'bettersidebar', ttlMs: 9000 })
       setLog((prev) => {
         const next = [...prev, { at: Date.now(), text: t }].slice(-20)
-        try {
-          if (CTX && CTX.storage && CTX.storage.set) CTX.storage.set('petlog', next)
-        } catch {}
+        sSet('petlog', next)
         return next
       })
     } catch (e) {
@@ -2162,9 +2202,8 @@ function PetTab() {
     )
   )
 }
-
 // ---------------------------------------------------------------------------
-// 工作台壳：页签栏 + 页签保活（访问过的页签 hidden 不卸载）
+// 工作台壳：页签栏 + 页签保活（访问过的页签 hidden 不卸载）+ 单页签错误边界
 // ---------------------------------------------------------------------------
 
 const TAB_COMPONENTS = {
@@ -2200,13 +2239,43 @@ function StatusChip() {
   )
 }
 
-function Workbench({ mode }) {
+/** 单个页签的错误边界：某个页签抛错时只坏这一格，不连累整块工作台。 */
+class TabBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+
+  componentDidCatch(error) {
+    try {
+      console.error('[hermes-better-sidebar] tab crashed', error)
+    } catch {}
+  }
+
+  render() {
+    if (this.state.error) {
+      return E('div', { className: 'hbs-scroll' },
+        E('div', { className: 'hbs-err' }, '这个页签出错了：' + errText(this.state.error)),
+        E('button', {
+          type: 'button',
+          className: 'hbs-btn',
+          style: { alignSelf: 'flex-start' },
+          onClick: () => this.setState({ error: null })
+        }, '重试')
+      )
+    }
+    return this.props.children
+  }
+}
+
+function Workbench() {
   const prefs = usePrefs()
   const [tab, setTabState] = useState(() => {
-    let last = null
-    try {
-      last = CTX && CTX.storage && CTX.storage.get ? CTX.storage.get('lastTab', null) : null
-    } catch {}
+    const last = sGet('lastTab', null)
     const hidden = prefs.hidden || []
     return last && TAB_COMPONENTS[last] && hidden.indexOf(last) < 0 ? last : 'start'
   })
@@ -2225,9 +2294,7 @@ function Workbench({ mode }) {
     if (!TAB_COMPONENTS[id]) return
     setTabState(id)
     setMounted((prev) => (prev[id] ? prev : { ...prev, [id]: true }))
-    try {
-      if (CTX && CTX.storage && CTX.storage.set) CTX.storage.set('lastTab', id)
-    } catch {}
+    sSet('lastTab', id)
   }
 
   const openTarget = (id) => {
@@ -2283,23 +2350,19 @@ function Workbench({ mode }) {
         return jsx('div', {
           className: 'hbs-pane',
           hidden: tab !== id,
-          children: jsx(Comp, { open: openTarget })
+          children: jsx(TabBoundary, { children: jsx(Comp, { open: openTarget }) })
         }, id)
       })
     )
   )
 }
-
 // ---------------------------------------------------------------------------
 // 注册
 // ---------------------------------------------------------------------------
 
 function register(ctx) {
   CTX = ctx
-  loadPrefs(ctx)
-  try {
-    console.log('[hbs] register ' + VERSION)
-  } catch {}
+  loadPrefs()
 
   // 自有样式（一次性注入；卸载/热更时清理）
   let styleEl = null
@@ -2337,7 +2400,7 @@ function register(ctx) {
         dock: { pane: 'workspace', pos: 'right' },
         tabLead: () => jsx(Codicon, { name: 'layout' })
       },
-      render: () => jsx(Workbench, { mode: 'pane' })
+      render: () => jsx(Workbench, {})
     })
   } catch (e) {
     try {
@@ -2351,7 +2414,7 @@ function register(ctx) {
       id: 'page',
       area: ROUTES_AREA,
       data: { path: ROUTE },
-      render: () => jsx(Workbench, { mode: 'page' })
+      render: () => jsx(Workbench, {})
     })
   } catch {}
 
@@ -2418,7 +2481,7 @@ export default {
   register
 }
 
-// 纯函数出口（tests/ 用；应用里不用）
+// 纯函数 / 目录出口（tests/ 用；应用里不用）
 export const __test = {
   fmtNum,
   fmtBytes,
@@ -2445,5 +2508,6 @@ export const __test = {
   buildStatusMap,
   roleZh,
   TAB_BY_ID,
-  TABS
+  TABS,
+  TAB_COMPONENTS
 }

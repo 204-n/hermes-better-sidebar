@@ -1,36 +1,3 @@
-
-// ---------------------------------------------------------------------------
-// 开始页（卡片网格）
-// ---------------------------------------------------------------------------
-
-function StartTab({ open }) {
-  const prefs = usePrefs()
-  const cwd = useValue(host.state.cwd)
-  const visible = (prefs.order || []).filter((id) => TAB_BY_ID[id] && id !== 'start' && prefs.hidden.indexOf(id) < 0)
-
-  return E('div', { className: 'hbs-start' },
-    E('div', { className: 'hbs-start-head' },
-      E('div', { className: 'hbs-start-title' }, '开始'),
-      E('div', { className: 'hbs-start-sub' }, '工作区：' + (cwd || '（未连接）'))
-    ),
-    E('div', { className: 'hbs-grid' },
-      visible.map((id) => {
-        const d = TAB_BY_ID[id]
-        return EK('button', id, {
-          type: 'button',
-          className: 'hbs-card',
-          title: d.desc,
-          onClick: () => open(id)
-        },
-          E('span', { className: 'hbs-card-ico' }, E(Codicon, { name: d.icon })),
-          E('span', { className: 'hbs-card-title' }, d.label),
-          E('span', { className: 'hbs-card-desc' }, d.desc)
-        )
-      })
-    )
-  )
-}
-
 // ---------------------------------------------------------------------------
 // 文件：目录树 + Git 着色 + 搜索 + 预览 / 编辑
 // ---------------------------------------------------------------------------
@@ -312,7 +279,21 @@ function FilesTab({ open }) {
     else if (pv.error) body = E('div', { className: 'hbs-err' }, String(pv.error))
     else if (pv.image) body = E('img', { className: 'hbs-img', src: pv.image, alt: baseName(sel) })
     else if (pv.binary) body = E('div', { className: 'hbs-note' }, '二进制文件，无法预览' + (pv.size ? '（' + fmtBytes(pv.size) + '）' : ''))
-    else if (editing) body = E('textarea', { className: 'hbs-editarea', value: draft, spellCheck: false, onChange: (e) => setDraft(e.target.value) })
+    else if (editing) body = E('textarea', {
+      className: 'hbs-editarea',
+      value: draft,
+      spellCheck: false,
+      onChange: (e) => setDraft(e.target.value),
+      onKeyDown: (e) => {
+        if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+          e.preventDefault()
+          save()
+        } else if (e.key === 'Escape') {
+          setEditing(false)
+          setDraft('')
+        }
+      }
+    })
     else if (isMarkdownPath(sel)) body = E('div', { className: 'hbs-md' }, E(Streamdown, { controls: false, mode: 'static', parseIncompleteMarkdown: false }, pv.text || ''))
     else body = E('div', null, E('pre', { className: 'hbs-pre' }, pv.text || ''), pv.truncated ? E('div', { className: 'hbs-note' }, '（文件较大，预览已截断）') : null)
 
@@ -343,7 +324,7 @@ function FilesTab({ open }) {
         onClick: () => { if (cwd) loadDir(cwd); refreshGit() }
       }, E(Codicon, { name: 'refresh' }))
     ),
-    E('div', { className: 'hbs-note', style: { padding: '4px 8px 0', wordBreak: 'break-all' } }, (cwd || '（未连接）') + (statusMap ? '' : '')),
+    E('div', { className: 'hbs-note', style: { padding: '4px 8px 0', wordBreak: 'break-all' } }, cwd || '（未连接）'),
     err ? E('div', { className: 'hbs-err', style: { padding: '2px 8px' } }, err) : null,
     hits !== null
       ? E('div', { className: 'hbs-tree' },

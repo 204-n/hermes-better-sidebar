@@ -1,7 +1,12 @@
 // node --test tests/  （Node 22 内置 test runner）
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import { loadPlugin } from './load-plugin.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
 
 const mod = await loadPlugin()
 const T = mod.__test
@@ -183,4 +188,29 @@ test('roleZh maps known roles', () => {
   assert.equal(T.roleZh('assistant'), '助手')
   assert.equal(T.roleZh('tool'), '工具')
   assert.equal(T.roleZh('x'), 'x')
+})
+
+// ---- 构建产物体检（防回归：别再把调试货 / 非 SDK import / 硬编码颜色塞回来） ----
+
+const built = readFileSync(join(here, '..', 'desktop', 'plugin.js'), 'utf8')
+
+test('built plugin imports only the three allowed specifiers', () => {
+  const specs = [...built.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1])
+  assert.deepEqual([...new Set(specs)].sort(), ['@hermes/plugin-sdk', 'react', 'react/jsx-runtime'].sort())
+})
+
+test('built plugin has no debug leftovers', () => {
+  for (const bad of ['console.log(', '[hbs]', 'HBS-DEV', 'hbs-fix', 'DEBUG_ALL_TABS']) {
+    assert.equal(built.includes(bad), false, 'leftover in build: ' + bad)
+  }
+})
+
+test('CSS uses theme variables only (no hex / rgb colors)', () => {
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(built), false)
+  assert.equal(/\brgba?\(/.test(built), false)
+})
+
+test('TAB_COMPONENTS covers exactly the tab-kind TABS entries', () => {
+  const tabIds = T.TABS.filter((t) => t.kind === 'tab').map((t) => t.id).sort()
+  assert.deepEqual(Object.keys(T.TAB_COMPONENTS).sort(), tabIds)
 })

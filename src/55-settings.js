@@ -1,57 +1,3 @@
-
-// ---------------------------------------------------------------------------
-// prefs 存储与左栏导航整理
-// ---------------------------------------------------------------------------
-
-const prefsAtom = atom(normalizePrefs(null))
-
-function usePrefs() {
-  return useValue(prefsAtom)
-}
-
-function loadPrefs(ctx) {
-  let raw = null
-  try {
-    raw = ctx.storage && typeof ctx.storage.get === 'function' ? ctx.storage.get('prefs', null) : null
-  } catch {}
-  prefsAtom.set(normalizePrefs(raw))
-}
-
-function savePrefs(patch) {
-  const next = normalizePrefs({ ...prefsAtom.get(), ...patch })
-  prefsAtom.set(next)
-  try {
-    CTX && CTX.storage && CTX.storage.set && CTX.storage.set('prefs', next)
-  } catch {}
-  applyNavPrefs(next)
-  return next
-}
-
-// 与本地 sidebar-hide 插件同表（并集幂等）；capabilities 永不隐藏。
-const TIDY_HIDE = [
-  'hermes-activity:nav',
-  'hermes-resetwatch:nav',
-  'resetwatch:nav',
-  'cron',
-  'artifacts',
-  'hermes-office:nav',
-  'kanban:nav',
-  'waypoint:nav'
-]
-
-function applyNavPrefs(prefs) {
-  try {
-    if (navDisposer) navDisposer()
-  } catch {}
-  navDisposer = null
-  if (!CTX || !prefs || prefs.tidyNav === false) return
-  try {
-    navDisposer = CTX.register({ id: 'navprefs', area: SIDEBAR_NAV_PREFS_AREA, data: { hide: TIDY_HIDE } })
-  } catch {
-    navDisposer = null
-  }
-}
-
 // ---------------------------------------------------------------------------
 // 设置页（Settings → Plugins → Better Sidebar）
 // ---------------------------------------------------------------------------
@@ -76,7 +22,7 @@ function SettingsPage() {
     E('p', null, '把 DSH better-sidebar 那套「卡片开始页 + 页签工作台」搬到 Hermes Desktop 的右侧栏。工作台是一个右侧 pane（页签「工作台」），整页版本在 ' + ROUTE + '；命令面板里搜「工作台」也能打开。'),
     E('div', { className: 'hbs-rowbar' },
       EK('button', 'open', { type: 'button', className: 'hbs-btn hbs-btn-accent', onClick: () => host.navigate(ROUTE) }, '打开整页工作台'),
-      EK('button', 'reset', { type: 'button', className: 'hbs-btn', onClick: () => { savePrefs(normalizePrefs(null)); toast('info', '已恢复默认顺序') } }, '恢复默认'),
+      EK('button', 'reset', { type: 'button', className: 'hbs-btn', onClick: () => { resetPrefs(); toast('info', '已恢复默认顺序') } }, '恢复默认'),
       EK('button', 'settings', { type: 'button', className: 'hbs-btn', onClick: () => host.navigate(pluginSettingsHref(ID)) }, '插件设置页')
     ),
 

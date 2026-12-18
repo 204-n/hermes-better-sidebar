@@ -68,6 +68,7 @@ const mk = () => {
     'export const createContext = () => ({ Provider: () => null, Consumer: () => null })',
     'export const memo = (c) => c',
     'export const forwardRef = (c) => c',
+    'export class Component { constructor(props) { this.props = props; this.state = {} } setState() {} }',
     'export const Fragment = Symbol.for("react.fragment")',
     'export default { useState, useEffect, useRef, useMemo, useCallback }'
   ].join('\n')

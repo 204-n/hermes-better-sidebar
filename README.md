@@ -55,7 +55,14 @@ bash scripts/install.sh          # 或 PowerShell: powershell -File scripts\inst
 - 「整理左栏导航」开关（`tidyNav`，默认开）：通过 `sidebarNav.prefs` 贡献把左栏里用不到的行藏起来
 - 一键**回官方默认**（清空 prefs）
 
-所有偏好存在插件自己的 `ctx.storage`（`prefs` / `lastTab` / `sidechat:*`），卸载即清。
+所有偏好存在插件自己的 `ctx.storage`（`prefs` / `lastTab` / `sidechat:*` / `clues` / `petlog`），卸载即清。
+
+## 小细节
+
+- 每个页签外面包了一层**错误边界**（`TabBoundary`）：某个页签抛错只会坏那一格，不连累整块工作台，还能点「重试」。
+- 终端输出按 **60ms 合批**重渲染（一次 burst 只 setState 一次）；终端页签**中键关闭**。
+- 快捷键：文件编辑器 `Ctrl+S` 保存 / `Esc` 取消；Git 提交框 `Ctrl+Enter` 提交；侧聊 `Enter` 发送、`Shift+Enter` 换行。
+- 读 `ctx.storage` 统一走 `sGet(key, fallback)`：没就绪、抛错、值是 null 都回默认，不让偏好把界面带崩。
 
 ## 依赖的能力与边界
 
@@ -71,10 +78,29 @@ bash scripts/install.sh          # 或 PowerShell: powershell -File scripts\inst
 
 ```
 desktop/plugin.js     构建产物（单文件 ESM，插件加载的就是它）
-src/part1..6.js       源码分段，scripts/build.mjs 拼成单文件
-scripts/build.mjs     拼接构建
-scripts/install.sh    / install.ps1  从 GitHub 克隆并把 desktop/plugin.js 装到 desktop-plugins/
-tests/                Node 内置 test（stub SDK 后测纯函数层）
+src/                  源码按域切块，文件名前缀就是拼接顺序（00 → 80）
+  00-core.js            开头 import / 常量（ID / VERSION / ROUTE / CTX）
+  10-theme.js           全部 CSS（只用 var(--ui-*) 主题变量）
+  20-utils.js           纯函数（时间 / 路径 / ANSI / git log / 提交图 / 线索 / 消息文本）
+  30-tabs.js            页签与卡片目录 TABS + prefs 规范化
+  40-bridge.js          window.hermesDesktop 桥、toast、errText、sGet/sSet、E/EK
+  50-prefs.js           prefs atom + sidebarNav.prefs 整理（tidyNav）
+  55-settings.js        设置页
+  60-start.js           开始页（卡片网格）
+  61-files.js           文件：目录树 / 搜索 / 预览 / 编辑
+  62-git.js             Git：改动 / 暂存 / 提交 / 提交图
+  63-terminal.js        终端：多标签行式控制台
+  64-sidechat.js        侧聊
+  65-clues.js           线索收集
+  66-tasks.js           任务管理
+  67-timeline.js        时间线
+  68-diag.js            会话诊断
+  69-pet.js             桌宠
+  70-workbench.js       页签壳（页签栏 / 保活 / 错误边界 / 状态栏 chip）
+  80-register.js        注册 + 默认导出 + __test
+scripts/build.mjs     按文件名前缀拼接
+scripts/install.sh / install.ps1  从 GitHub 克隆并把 desktop/plugin.js 装到 desktop-plugins/
+tests/                Node 内置 test（stub SDK 测纯函数 + 构建产物体检）
 plugin.yaml           插件清单（catalog 校验用）
 docs/plan.md          设计与实施记录
 ```
@@ -82,8 +108,8 @@ docs/plan.md          设计与实施记录
 ## 开发
 
 ```bash
-node scripts/build.mjs            # src/part*.js → desktop/plugin.js
-node --test tests/plugin.test.mjs # 18 个纯函数测试
+node scripts/build.mjs            # src/NN-*.js → desktop/plugin.js
+node --test tests/plugin.test.mjs # 22 个测试（18 纯函数 + 4 构建体检）
 hermes plugins validate .          # 清单 / 桌面表面 / 安全扫描
 ```
 

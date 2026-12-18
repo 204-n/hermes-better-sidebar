@@ -42,3 +42,22 @@ Hermes 桌面插件 SDK（`$HERMES_HOME/desktop-plugins/<id>/plugin.js`，单文
 - `window.hermesDesktop` 为 Electron 本地桥；远程后端下 git/terminal/文件桥不起作用 —— 各页签要显示降级提示而不是白屏。
 - `shell.exec` stdout 截尾 4000 字符：git log 限 -n 12，解析容忍截断。
 - 关闭唯一插件 pane 会禁用插件：另留 `/better-sidebar` 路由页 + 命令面板入口兜底。
+
+## 结构重整（v1.1.0 · 2026-12-18）
+
+反复改了几轮（右栏隐藏/恢复那一摊）之后做的一次「去屎山」整理：
+
+- 源码从 `src/part1..6.js`（按写入顺序分段）改回**按域分块**：`00-core / 10-theme / 20-utils / 30-tabs /
+  40-bridge / 50-prefs / 55-settings / 60-start … 69-pet / 70-workbench / 80-register`，
+  文件名前缀就是拼接顺序，`scripts/build.mjs` 按前缀排序拼接。
+- 清掉调试/死代码：`console.log('[hbs] …')`、`EMPTY`、没用到的 `useMemo`、`mode` 参数、`statusMap ? '' : ''`。
+- `ctx.storage` 读写统一走 `sGet(key, fallback)` / `sSet(key, value)`（40-bridge），
+  原来 7 处 `try { CTX && CTX.storage && … }` 样板收成两行；`resetPrefs()` 单列。
+- 新加：每个页签包 `TabBoundary` 错误边界（`Component` from react）；终端输出 60ms 合批重渲染；
+  终端页签中键关闭；文件编辑器 Ctrl+S / Esc；Git 提交框 Ctrl+Enter。
+- 测试从 18 条加到 22 条：新增「只 import 三个允许的 specifier」「构建产物无调试货」
+  「CSS 无硬编码颜色」「TAB_COMPONENTS 与 TABS 对齐」体检，防止回归。
+
+对照 `dsh-better-sidebar` 0.35 再学到的（还没做 / 做不动的）：每页签齿轮个性化设置、文件树 `@file` 悬浮按钮、
+未保存草稿关闭前确认、代码高亮 / Mermaid 预览、timeline 层次图、clues 多来源（Feishu/GitHub）、
+外部插件注册钩子（Hermes SDK 没有对应表面）。
